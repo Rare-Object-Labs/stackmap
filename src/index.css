@@ -1,0 +1,124 @@
+:root {
+  color: #18211e;
+  background: #f3f5ef;
+  font-family:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  color-scheme: light;
+  --ink: #18211e;
+  --muted: #66706b;
+  --accent: #18624b;
+  --accent-dark: #104735;
+  --accent-strong: #18624b;
+  --accent-strong-hover: #104735;
+  --accent-soft: #e3f0e8;
+  --on-accent: #ffffff;
+  --surface: #ffffff;
+  --surface-subtle: #f8faf7;
+  --surface-input: #ffffff;
+  --input-border: #cbd3cc;
+  --border: #d9dfd8;
+  --border-hover: #b8c8bd;
+  --danger: #a13b31;
+  --danger-soft: #fae9e5;
+  --on-danger: #ffffff;
+  --warning: #9a5a10;
+  --warning-soft: #fff0d8;
+  --warning-border: #e3bd83;
+  --warning-surface: #fffaf1;
+  --badge-neutral-bg: #edf0ed;
+  --badge-neutral-ink: #56605b;
+  --badge-planned-bg: #e8edfa;
+  --badge-planned-ink: #3c568b;
+  --badge-issue-bg: #f0ebe0;
+  --badge-issue-ink: #755f2c;
+  --demo-bg: #fff5cf;
+  --demo-border: #d2a33a;
+  --demo-ink: #59400b;
+  --focus-ring: rgb(24 98 75 / 22%);
+  --shadow: 0 18px 50px rgb(33 50 42 / 8%);
+}
+
+:root[data-theme="dark"] {
+  color: #e7ece8;
+  background: #0f1512;
+  color-scheme: dark;
+  --ink: #e7ece8;
+  --muted: #a4b0a9;
+  --accent: #86dcb7;
+  --accent-dark: #b6efd6;
+  --accent-strong: #267257;
+  --accent-strong-hover: #2b8163;
+  --accent-soft: #122e23;
+  --on-accent: #ffffff;
+  --surface: #171f1b;
+  --surface-subtle: #1d2722;
+  --surface-input: #131a16;
+  --input-border: #3c5045;
+  --border: #33443b;
+  --border-hover: #4f6a5c;
+  --danger: #ff9a8d;
+  --danger-soft: #3a1c18;
+  --on-danger: #2a0d09;
+  --warning: #f0c07a;
+  --warning-soft: #3a2c14;
+  --warning-border: #6b552c;
+  --warning-surface: #2a2416;
+  --badge-neutral-bg: #26332c;
+  --badge-neutral-ink: #c2cec7;
+  --badge-planned-bg: #1c2b45;
+  --badge-planned-ink: #a9c4f5;
+  --badge-issue-bg: #352e1f;
+  --badge-issue-ink: #ddc48c;
+  --demo-bg: #3a2f10;
+  --demo-border: #b58a2c;
+  --demo-ink: #ffe6a6;
+  --focus-ring: rgb(134 220 183 / 35%);
+  --shadow: 0 18px 50px rgb(0 0 0 / 45%);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-width: 20rem;
+  min-height: 100vh;
+  margin: 0;
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button,
+select {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin-top: 0;
+}

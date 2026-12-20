@@ -122,8 +122,8 @@ self-hosted product's SQLite authority.
 
 The MVP will not include:
 
-- Automatic Docker discovery
-- Direct connections to Docker hosts
+- Unrestricted Docker socket or daemon access
+- Automatic import of discovered containers
 - Container monitoring
 - Service health checks
 - Alerts or notifications

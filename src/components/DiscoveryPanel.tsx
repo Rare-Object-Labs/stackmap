@@ -3,6 +3,7 @@ import type { Host, Service } from '../domain/types'
 import { PortainerImportPanel } from './PortainerImportPanel'
 import { PortainerSyncPanel } from './PortainerSyncPanel'
 import { DockerImportPanel } from './DockerImportPanel'
+import { DockerSyncPanel } from './DockerSyncPanel'
 import { ComposeImportPanel } from './ComposeImportPanel'
 import { dockerImportClient } from '../data/dockerImport'
 import { composeImportClient } from '../data/composeImport'
@@ -63,7 +64,7 @@ export function DiscoveryPanel({ hosts, services, onImported }: Props) {
       </div>
       <div id={`discovery-panel-${activeSource}`} role="tabpanel" aria-labelledby={`discovery-tab-${activeSource}`}>
         {activeSource === 'portainer' && <><PortainerSyncPanel /><PortainerImportPanel hosts={hosts} services={services} onImported={onImported} /></>}
-        {activeSource === 'docker' && <DockerImportPanel hosts={hosts} services={services} onImported={onImported} />}
+        {activeSource === 'docker' && <><DockerSyncPanel /><DockerImportPanel hosts={hosts} services={services} onImported={onImported} /></>}
         {activeSource === 'compose' && <ComposeImportPanel hosts={hosts} services={services} onImported={onImported} />}
       </div>
     </section>

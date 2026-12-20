@@ -516,7 +516,7 @@ describe('PortainerSyncService', () => {
     synced.stop()
   })
 
-  it('persists explicit unknown observations for manual and legacy records', async () => {    const { repository } = fixture()
+  it('persists explicit unknown observations for legacy records but not unrelated manual records', async () => {    const { repository } = fixture()
     const manual = repository.createService(manualService())
     const legacy = repository.createService(manualService({ id: 'legacy-service', containerName: 'legacy' }))
     const timestamp = '2026-12-15T12:00:00.000Z'
@@ -527,7 +527,9 @@ describe('PortainerSyncService', () => {
     const synced = service(repository, client(async () => []))
     await synced.syncNow()
 
-    expect(repository.getService(manual.id)?.observation).toMatchObject({ source: 'manual', containerPresent: false, ports: 'unknown', mounts: 'unknown', network: 'unknown' })
+    // A source only asserts absence for services that belong to it; a pure
+    // manual record has no source membership and keeps its own state.
+    expect(repository.getService(manual.id)?.observation).toBeUndefined()
     expect(repository.getService(legacy.id)?.observation).toMatchObject({ source: 'legacy', containerPresent: false, ports: 'unknown', mounts: 'unknown', network: 'unknown' })
     synced.stop()
   })

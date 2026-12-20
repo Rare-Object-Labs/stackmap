@@ -17,7 +17,7 @@ export function registerPortainerSyncApi(app: FastifyInstance, service?: Portain
 }
 
 export function portainerSyncApiError(error: unknown) {
-  if (!(error instanceof PortainerSyncError)) return undefined
+  if (!(error instanceof PortainerSyncError) || !error.code.startsWith('PORTAINER_SYNC_')) return undefined
   const status = error.code === 'PORTAINER_SYNC_BUSY' || error.code === 'PORTAINER_SYNC_STALE' ? 409
     : error.code === 'PORTAINER_SYNC_REQUEST_INVALID' ? 400
       : 502

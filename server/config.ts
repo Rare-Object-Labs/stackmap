@@ -13,6 +13,11 @@ export interface PortainerSyncConfig {
   intervalMs: number
 }
 
+export interface DockerSyncConfig {
+  enabled: boolean
+  intervalMs: number
+}
+
 export interface ServerConfig {
   databasePath: string
   host: string
@@ -21,6 +26,7 @@ export interface ServerConfig {
   portainerUrl?: string
   dockerTargets: DockerTargetConfig[]
   portainerSync: PortainerSyncConfig
+  dockerSync: DockerSyncConfig
 }
 
 export function loadConfig(
@@ -37,6 +43,7 @@ export function loadConfig(
   const portainerUrl = parsePortainerUrl(environment.STACKMAP_PORTAINER_URL)
   const dockerTargets = parseDockerTargets(environment.STACKMAP_DOCKER_TARGETS)
   const portainerSync = parsePortainerSync(environment, portainerUrl)
+  const dockerSync = parseDockerSync(environment, dockerTargets)
 
   return {
     databasePath:
@@ -47,6 +54,7 @@ export function loadConfig(
     staticRoot: path.resolve(environment.STACKMAP_STATIC_ROOT ?? path.join(cwd, 'dist')),
     dockerTargets,
     portainerSync,
+    dockerSync,
     ...(portainerUrl ? { portainerUrl } : {}),
   }
 }
@@ -70,7 +78,7 @@ const MIN_SYNC_INTERVAL_MS = 60 * 1000
 const MAX_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000
 
 function parsePortainerSync(environment: NodeJS.ProcessEnv, portainerUrl: string | undefined): PortainerSyncConfig {
-  const enabled = parseBooleanFlag(environment.STACKMAP_PORTAINER_SYNC_ENABLED)
+  const enabled = parseBooleanFlag(environment.STACKMAP_PORTAINER_SYNC_ENABLED, 'STACKMAP_PORTAINER_SYNC_ENABLED')
   const rawToken = environment.STACKMAP_PORTAINER_TOKEN
   const token = rawToken === undefined ? undefined : rawToken.trim()
   if (token !== undefined && (!token || token.length > 4096)) {
@@ -88,10 +96,23 @@ function parsePortainerSync(environment: NodeJS.ProcessEnv, portainerUrl: string
   return { enabled, ...(token ? { token } : {}), intervalMs }
 }
 
-function parseBooleanFlag(value: string | undefined): boolean {
+function parseDockerSync(environment: NodeJS.ProcessEnv, targets: DockerTargetConfig[]): DockerSyncConfig {
+  const enabled = parseBooleanFlag(environment.STACKMAP_DOCKER_SYNC_ENABLED, 'STACKMAP_DOCKER_SYNC_ENABLED')
+  const raw = environment.STACKMAP_DOCKER_SYNC_INTERVAL_MS
+  const intervalMs = raw === undefined || raw === '' ? DEFAULT_SYNC_INTERVAL_MS : Number(raw)
+  if (!Number.isSafeInteger(intervalMs) || intervalMs < MIN_SYNC_INTERVAL_MS || intervalMs > MAX_SYNC_INTERVAL_MS) {
+    throw new Error(`STACKMAP_DOCKER_SYNC_INTERVAL_MS must be an integer between ${MIN_SYNC_INTERVAL_MS} and ${MAX_SYNC_INTERVAL_MS}`)
+  }
+  if (enabled && targets.length === 0) {
+    throw new Error('STACKMAP_DOCKER_SYNC_ENABLED requires at least one STACKMAP_DOCKER_TARGETS entry')
+  }
+  return { enabled, intervalMs }
+}
+
+function parseBooleanFlag(value: string | undefined, name: string): boolean {
   if (value === undefined || value === '' || value === 'false') return false
   if (value === 'true') return true
-  throw new Error('STACKMAP_PORTAINER_SYNC_ENABLED must be true or false')
+  throw new Error(`${name} must be true or false`)
 }
 
 const DOCKER_TARGET_ID = /^[a-z0-9][a-z0-9-]{0,63}$/

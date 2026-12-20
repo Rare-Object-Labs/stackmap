@@ -1,10 +1,38 @@
 import type { FastifyInstance } from 'fastify'
+import type { DockerTargetConfig } from './config.js'
 import { DockerDiscoveryService, DockerError } from './docker.js'
+import type { DockerSyncService } from './docker-sync.js'
 
-export function registerDockerApi(app: FastifyInstance, service?: DockerDiscoveryService) {
+export interface DockerSyncRegistration {
+  target: DockerTargetConfig
+  service: DockerSyncService
+}
+
+export function registerDockerApi(
+  app: FastifyInstance,
+  service?: DockerDiscoveryService,
+  syncs: DockerSyncRegistration[] = [],
+) {
   app.get('/api/v1/docker/status', async () => ({
     data: service ? service.status() : { enabled: false, targets: [] },
   }))
+  app.get('/api/v1/docker/sync/status', async () => ({
+    data: {
+      enabled: syncs.length > 0,
+      targets: syncs.map(({ target, service: sync }) => ({ id: target.id, name: target.name, status: sync.status() })),
+    },
+  }))
+  if (syncs.length) {
+    app.post('/api/v1/docker/sync', async (request) => {
+      const body = exact(request.body, ['targetId'])
+      if (typeof body.targetId !== 'string' || !body.targetId.trim()) {
+        throw new DockerError('DOCKER_TARGET_INVALID', 'Select a configured Docker target.')
+      }
+      const entry = syncs.find(({ target }) => target.id === body.targetId)
+      if (!entry) throw new DockerError('DOCKER_TARGET_INVALID', 'Select a configured Docker target.')
+      return { data: await entry.service.syncNow() }
+    })
+  }
   if (!service) return
   app.post('/api/v1/docker/previews', async (request) => {
     const body = exact(request.body, ['targetId'])

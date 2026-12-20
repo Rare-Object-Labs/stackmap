@@ -266,6 +266,16 @@ checks guard the boundary, and no fallback or synchronization path exists betwee
 
 **Consequences:** Inventory becomes current without credential exposure or Docker socket access. Manual edits win over observed values, disappeared containers are reported but retained, and partial discovery is safe. A forward-only schema migration means rollback requires a matching cold backup and the previous image. The demo build remains isolated. Observations are persisted per service, including legacy, unmatched, and manual records, so the dashboard can distinguish a structural `Incomplete` record from an `Unclassified` enrichment field. Named volumes and no-mount containers are explicit observations rather than invented bind paths.
 
+## ADR-013: Continuous opt-in Docker reconciliation
+
+**Status:** Accepted
+
+**Context:** Docker discovery was create-only, so operators of direct Docker targets had no way to keep inventory current the way Portainer users do. Duplicating a second reconciliation implementation would risk divergent ownership, identity, and failure behavior.
+
+**Decision:** Reuse the provider-neutral reconciliation engine from ADR-012 for Docker targets. Configure each target through the existing `STACKMAP_DOCKER_TARGETS` and enable continuous sync with `STACKMAP_DOCKER_SYNC_ENABLED` (default false) and a bounded `STACKMAP_DOCKER_SYNC_INTERVAL_MS`. Each target runs independently under origin `docker:<target id>`, using the same restricted Docker client (`/info`, `/version`, `/containers/json?all=true`), explicit response allowlist, transactional apply, manual-field ownership, sensitive-mount exclusion, exponential backoff, and no delete or retire behavior. A target failure changes no inventory and does not roll back another target. Cross-source identity resolves a container to an existing service through its engine-global container ID, so Docker and Portainer reconcile one record after a rename or recreation; normalized name and host matching remain the fallback.
+
+**Consequences:** Docker and Portainer share one correctness model and one set of tests. Each target adds a read-only poller and its own persisted status. There is still no Docker socket, generic proxy, automatic import, or public-demo integration, and exposure remains a human classification. Unreachable or partial targets are reported per source with freshness and backoff rather than silently treated as current.
+
 ## New decision template
 
 Copy this section for future decisions:

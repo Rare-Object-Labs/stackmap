@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 1.6.0
+
+### Added
+
+- Continuous, opt-in reconciliation for operator-configured Docker targets, reusing the restricted Docker client (`/info`, `/version`, `/containers/json?all=true`) with no Docker socket or generic proxy. Per-target status, freshness, failures and backoff, and **Sync now**; configured with `STACKMAP_DOCKER_SYNC_ENABLED` and `STACKMAP_DOCKER_SYNC_INTERVAL_MS`.
+- Cross-source container identity: Docker and Portainer sources resolve one service by engine container ID. Conflicting mappings fail closed, adoption requires the same verified host, and name identity is host-scoped.
+
+### Changed
+
+- Reconciliation uses per-source applied provenance for scalar fields, port and path rows, and dependency edges. Matching a manual value never transfers ownership; only the source that applied a row or edge can update or remove it, and original annotations are preserved in fingerprints.
+- Absence is asserted only after a complete successful environment discovery by the latest observer, and only when every other source explicitly reports missing. A failed, partial or unavailable source is unknown, never absence.
+
 ## 1.5.3
 
 ### Added

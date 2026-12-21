@@ -37,7 +37,7 @@ connection or user-data upload.
 ## Deploy with Portainer
 
 The production container is published at `ghcr.io/rare-object-labs/stackmap`. Use the versioned
-`ghcr.io/rare-object-labs/stackmap:1.5.3` tag for a predictable deployment. The `latest` tag follows the most
+`ghcr.io/rare-object-labs/stackmap:1.6.0` tag for a predictable deployment. The `latest` tag follows the most
 recently published release and can be used when automatic movement to a later release is intended.
 Ordinary `main` merges and tag pushes validate without publishing an image; image publication remains an
 explicitly dispatched workflow.
@@ -55,7 +55,7 @@ explicitly dispatched workflow.
 ---
 services:
   stackmap:
-    image: ghcr.io/rare-object-labs/stackmap:1.5.3
+    image: ghcr.io/rare-object-labs/stackmap:1.6.0
     init: true
     container_name: stackmap
     environment:

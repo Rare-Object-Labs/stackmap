@@ -1,5 +1,18 @@
 # Release Notes
 
+## StackMap v1.6.0
+
+### Highlights
+
+- Adds continuous, opt-in reconciliation for operator-configured Docker targets alongside Portainer, using the same restricted read-only endpoints (`/info`, `/version`, `/containers/json?all=true`). No Docker socket, generic proxy or new credentials.
+- Each target reports its own status, freshness, failures and backoff in the Docker tab, with a manual **Sync now** action. Configure with `STACKMAP_DOCKER_SYNC_ENABLED` and an optional bounded interval.
+- Multi-source ownership is deterministic: a source never acquires a manual or foreign value merely by matching it, and only the source that applied a row or dependency edge can update or remove it.
+- A failed, partial or unavailable source is reported as unknown and never erases another source's evidence. Disappeared containers are reported but never deleted or retired.
+
+### Upgrade guidance
+
+No database schema change. Keep the same `/config` mount and make a cold backup before replacing the image. The 1.5.3 image remains a valid rollback target for the same database.
+
 ## StackMap v1.5.3
 
 ### Highlights

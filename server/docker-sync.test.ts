@@ -38,8 +38,26 @@ function docker(repository: SqliteInventoryRepository, previewClient: PreviewCli
   return new DockerSyncService(target, previewClient, repository, { now, intervalMs: 300_000, baseBackoffMs: 1_000, maxBackoffMs: 8_000 })
 }
 
-function portainer(repository: SqliteInventoryRepository, previewClient: PreviewClient, now: () => number = () => 1_000) {
-  return new PortainerSyncService(previewClient, 'read-only-token', repository, 'https://portainer.example', { now, intervalMs: 300_000 })
+function portainer(repository: SqliteInventoryRepository, previewClient: PreviewClient, now: () => number = () => 1_000, origin = 'https://portainer.example') {
+  return new PortainerSyncService(previewClient, 'read-only-token', repository, origin, { now, intervalMs: 300_000 })
+}
+
+function manualService(overrides: Record<string, unknown> = {}) {
+  const timestamp = '2026-12-18T12:00:00.000Z'
+  return {
+    id: 'manual-service', name: 'Manual', containerName: 'manual', dockerImage: '', description: '',
+    applicationUrl: '', status: 'active' as const, internalUrl: '', ports: [], paths: [], network: '',
+    exposure: 'unknown' as const, dependencyIds: [], notes: '', createdAt: timestamp, updatedAt: timestamp,
+    ...overrides,
+  }
+}
+
+function seedHost(repository: SqliteInventoryRepository, name = targetA.name) {
+  const timestamp = '2026-12-18T12:00:00.000Z'
+  return repository.createHost({
+    id: 'host-1', name, type: 'container-host', ipAddress: '', operatingSystem: '', notes: '',
+    createdAt: timestamp, updatedAt: timestamp,
+  })
 }
 
 describe('DockerSyncService', () => {
@@ -386,6 +404,122 @@ describe('DockerSyncService', () => {
     expect(after.dependencyIds).toEqual(web.dependencyIds)
     expect(after.ports.map((item) => item.id)).toEqual(web.ports.map((item) => item.id))
     expect(after.observation).toMatchObject({ containerPresent: true })
+    rich.stop()
+    poor.stop()
+  })
+
+  it('never transfers ownership of a matching manual scalar', async () => {
+    const { repository } = fixture()
+    const host = seedHost(repository)
+    repository.createService(manualService({ id: 'manual-1', containerName: 'manual-web', dockerImage: 'nginx:1', hostId: host.id }))
+    let image = 'nginx:1'
+    const synced = docker(repository, client(async () => [container({ id: 'manual-container', names: ['/manual-web'], image })], targetA.url, targetA.name), targetA)
+
+    await synced.syncNow()
+    image = 'nginx:2'
+    await synced.syncNow()
+    expect(repository.listServices()[0].dockerImage).toBe('nginx:1')
+    synced.stop()
+  })
+
+  it('never transfers ownership of matching manual ports or paths', async () => {
+    const { repository } = fixture()
+    const host = seedHost(repository)
+    repository.createService(manualService({
+      id: 'manual-1', containerName: 'manual-web', hostId: host.id,
+      ports: [{ id: 'manual-port', hostPort: 8080, containerPort: 80, protocol: 'tcp', description: '' }],
+      paths: [{ id: 'manual-path', hostPath: '/srv/manual', containerPath: '/data', purpose: 'Data', readOnly: false }],
+    }))
+    let containers = [container({
+      id: 'manual-container', names: ['/manual-web'],
+      ports: [{ privatePort: 80, publicPort: 8080, type: 'tcp', ip: '0.0.0.0' }],
+      mounts: [{ type: 'bind', source: '/srv/manual', destination: '/data', readWrite: true }],
+    })]
+    const synced = docker(repository, client(async () => containers, targetA.url, targetA.name), targetA)
+    await synced.syncNow()
+
+    // Discovery changes to nothing observable: manual rows must survive.
+    containers = [container({ id: 'manual-container', names: ['/manual-web'] })]
+    await synced.syncNow()
+    const after = repository.listServices()[0]
+    expect(after.ports.map((item) => item.id)).toEqual(['manual-port'])
+    expect(after.paths.map((item) => item.id)).toEqual(['manual-path'])
+    synced.stop()
+  })
+
+  it('orders applied provenance by application time, not presence refresh', async () => {
+    const { database, repository } = fixture()
+    let clock = Date.parse('2026-12-18T12:00:00Z')
+    const now = () => clock
+    let image = 'a'
+    const synced = docker(repository, client(async () => [container({ id: 'prov', names: ['/prov'], image })], targetA.url, targetA.name), targetA, now)
+    await synced.syncNow()
+    const serviceId = repository.listServices()[0].id
+
+    // A newer presence record from another origin whose applied values are older.
+    database.connection.prepare(`
+      INSERT INTO portainer_sync_services (origin, environment_id, identity, container_id, service_id, observed_json, last_seen_at)
+      VALUES ('docker:other', 1, 'prov', 'prov', ?, ?, ?)
+    `).run(serviceId, JSON.stringify({
+      applied: true, appliedAt: new Date(clock - 1_000).toISOString(), appliedFields: { dockerImage: 'b' },
+      dockerImage: 'b', network: 'bridge', status: 'active', ports: [], paths: [], dependencyIds: [],
+    }), new Date(clock + 2_000).toISOString())
+    // Make this source's next run a non-owner refresh by moving its presence ahead.
+    database.connection.prepare("UPDATE portainer_sync_services SET last_seen_at = ? WHERE origin = 'docker:alpha'").run(new Date(clock + 5_000).toISOString())
+
+    clock += 3_000
+    const other = docker(repository, client(async () => [container({ id: 'prov', names: ['/prov'], image: 'c' })], targetA.url, targetA.name), { id: 'other', name: 'Docker other', url: targetA.url }, now)
+    await other.syncNow()
+
+    clock += 4_000
+    image = 'd'
+    await synced.syncNow()
+    expect(repository.listServices()[0].dockerImage).toBe('d')
+    synced.stop()
+    other.stop()
+  })
+
+  it('keeps another source dependencies when this source explicitly reports none', async () => {
+    const { repository } = fixture()
+    let clock = Date.parse('2026-12-18T12:00:00Z')
+    const now = () => clock
+    const db = { ...container({ id: 'dep-db', names: ['/db'] }), compose: { project: 'app', service: 'db', dependsOn: [], dependsOnState: 'empty' as const } }
+    const web = { ...container({ id: 'dep-web', names: ['/web'] }), compose: { project: 'app', service: 'web', dependsOn: ['db'], dependsOnState: 'parsed' as const } }
+    const first = portainer(repository, client(async () => [db, web], targetA.url, targetA.name), now)
+    await first.syncNow()
+    const applied = repository.listServices().find((item) => item.containerName === 'web')!.dependencyIds
+    expect(applied).toHaveLength(1)
+
+    clock += 1_000
+    const webNone = { ...web, compose: { project: 'app', service: 'web', dependsOn: [], dependsOnState: 'empty' as const } }
+    const second = portainer(repository, client(async () => [db, webNone], targetA.url, targetA.name), now, 'https://portainer-b.example')
+    await second.syncNow()
+    expect(repository.listServices().find((item) => item.containerName === 'web')!.dependencyIds).toEqual(applied)
+    first.stop()
+    second.stop()
+  })
+
+  it('does not mutate a port row owned by another source', async () => {
+    const { repository } = fixture()
+    let clock = Date.parse('2026-12-18T12:00:00Z')
+    const now = () => clock
+    const rich = portainer(repository, client(async () => [container({
+      id: 'row-container', names: ['/row'],
+      ports: [{ privatePort: 80, publicPort: 8080, type: 'tcp', ip: '0.0.0.0' }],
+    })], targetA.url, targetA.name), now)
+    await rich.syncNow()
+    const owned = repository.listServices()[0].ports[0]
+    expect(owned.hostPort).toBe(8080)
+
+    clock += 1_000
+    const poor = docker(repository, client(async () => [container({
+      id: 'row-container', names: ['/row'],
+      ports: [{ privatePort: 80, publicPort: 9090, type: 'tcp', ip: '0.0.0.0' }],
+    })], targetA.url, targetA.name), targetA, now)
+    await poor.syncNow()
+    const after = repository.listServices()[0].ports
+    expect(after).toHaveLength(1)
+    expect(after[0]).toMatchObject({ id: owned.id, hostPort: 8080 })
     rich.stop()
     poor.stop()
   })

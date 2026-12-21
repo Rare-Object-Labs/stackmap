@@ -68,6 +68,8 @@ interface ObservedSnapshot {
    * applied snapshot.
    */
   applied?: boolean
+  /** When the applied values were written (independent of last-seen presence). */
+  appliedAt?: string
   /** Exact values this source last wrote for scalar fields. */
   appliedFields?: Partial<Record<'dockerImage' | 'network' | 'status', string>>
   dockerImage: string
@@ -229,8 +231,11 @@ export class DiscoverySyncService {
         if (item.serviceId !== serviceId) continue
         const snapshot = parseObserved(item.observed)
         if (!snapshot?.applied) continue
-        if (!best || item.lastSeenAt > best.lastSeenAt || (item.lastSeenAt === best.lastSeenAt && preferOrigin(item.origin, best.origin))) {
-          best = { lastSeenAt: item.lastSeenAt, origin: item.origin, snapshot }
+        // Presence timestamps refresh on every observation; application time is
+        // the only valid ordering for field ownership.
+        const appliedAt = snapshot.appliedAt ?? item.lastSeenAt
+        if (!best || appliedAt > best.lastSeenAt || (appliedAt === best.lastSeenAt && preferOrigin(item.origin, best.origin))) {
+          best = { lastSeenAt: appliedAt, origin: item.origin, snapshot }
         }
       }
       return best?.snapshot
@@ -361,7 +366,7 @@ export class DiscoverySyncService {
           const ownPrevious = record ? parseObserved(record.observed) : undefined
           if (ownsService(existing.id, true)) {
             const reconciled = reconcile(existing, candidate, previous, ownPrevious?.applied ? ownPrevious : undefined, now, dependency, portsObservable)
-            const observed = JSON.stringify(observedSnapshot(reconciled.service, candidate, dependency, reconciled.observedDependencyIds, portsObservable, previous?.ports, reconciled.appliedFields))
+            const observed = JSON.stringify(observedSnapshot(reconciled.service, candidate, dependency, reconciled.observedDependencyIds, portsObservable, previous?.ports, reconciled.appliedFields, reconciled.appliedPortIds, reconciled.appliedPathIds, now))
             services.push({
               environmentId: environment.id,
               identity,
@@ -407,7 +412,7 @@ export class DiscoverySyncService {
               ...(created.dockerImage ? { dockerImage: created.dockerImage } : {}),
               ...(created.network ? { network: created.network } : {}),
               status: created.status,
-            })),
+            }, new Set(created.ports.map((item) => item.id)), new Set(created.paths.map((item) => item.id)), now)),
           })
           summary.createdServices += 1
           summary.secretMountsSkipped += candidate.paths.filter((item) => isSensitiveHostPath(item.hostPath)).length
@@ -622,6 +627,8 @@ function reconcile(
   secretMounts: number
   observedDependencyIds: string[]
   appliedFields: Partial<Record<'dockerImage' | 'network' | 'status', string>>
+  appliedPortIds: Set<string>
+  appliedPathIds: Set<string>
 } {
   const next = structuredClone(existing)
   let changed = false
@@ -629,12 +636,19 @@ function reconcile(
   let conflicts = 0
   let secretMounts = 0
   const appliedFields: Partial<Record<'dockerImage' | 'network' | 'status', string>> = {}
+  const appliedPortIds = new Set<string>()
+  const appliedPathIds = new Set<string>()
 
   const scalar = (key: 'dockerImage' | 'network' | 'status') => {
     const observed = candidate[key]
     const target = next as unknown as Record<string, unknown>
     if (!observed) return
-    if (target[key] === observed) { appliedFields[key] = observed; return }
+    if (target[key] === observed) {
+      // Matching discovery never transfers ownership of a manual value. Keep
+      // ownership only if this exact value was already applied.
+      if (previous?.appliedFields?.[key] === observed) appliedFields[key] = observed
+      return
+    }
     if (!target[key]) { target[key] = observed; appliedFields[key] = observed; changed = true; return }
     // Ownership requires the exact value this source (or the last applying
     // source) wrote. An old observed value that happens to equal a manual edit
@@ -664,16 +678,24 @@ function reconcile(
       const exact = next.ports.find((port) => !matchedCurrentPorts.has(port.id) && samePort(port, observed))
       if (exact) {
         matchedCurrentPorts.add(exact.id)
-        if (oldPortsById.has(exact.id)) matchedOldPorts.add(exact.id)
+        const exactOld = oldPortsById.get(exact.id)
+        if (exactOld) {
+          matchedOldPorts.add(exact.id)
+          // Only a row this source applied stays owned; matching a manual row
+          // does not transfer it.
+          if (samePort(exactOld, exact)) appliedPortIds.add(exact.id)
+        }
         continue
       }
       const old = oldPorts.find((port) => !matchedOldPorts.has(port.id) && samePortIdentity(port, observed))
       if (old) {
         const current = currentPortsById.get(old.id)
-        if (current && samePort(current, old)) {
+        const ownedByThisSource = ownPrevious?.ports.some((port) => port.id === old.id && samePort(port, old))
+        if (current && samePort(current, old) && ownedByThisSource) {
           current.hostPort = observed.hostPort
           current.containerPort = observed.containerPort
           current.protocol = observed.protocol
+          appliedPortIds.add(current.id)
           matchedOldPorts.add(old.id)
           matchedCurrentPorts.add(current.id)
           changed = true
@@ -694,7 +716,9 @@ function reconcile(
         (observed.hostPort !== undefined && port.hostPort === observed.hostPort) ||
         (port.containerPort === observed.containerPort && port.protocol === observed.protocol)))
       if (conflict) { conflicts += 1; continue }
-      next.ports.push({ ...observed, id: randomUUID() })
+      const added = { ...observed, id: randomUUID() }
+      next.ports.push(added)
+      appliedPortIds.add(added.id)
       changed = true
     }
     for (const old of oldPorts) {
@@ -723,19 +747,24 @@ function reconcile(
       const old = oldPathsById.get(exact.id)
       if (old) {
         matchedOldPaths.add(old.id)
-        if (pathIdentityOwned(exact, old) && exact.readOnly !== observed.readOnly) { exact.readOnly = observed.readOnly; changed = true }
+        const owned = pathIdentityOwned(exact, old)
+        if (owned && exact.readOnly !== observed.readOnly) { exact.readOnly = observed.readOnly; changed = true; appliedPathIds.add(exact.id) }
         else if (exact.readOnly !== observed.readOnly) manual += 1
+        if (owned && !exact.purpose && observed.purpose) { exact.purpose = observed.purpose; changed = true; appliedPathIds.add(exact.id) }
+        // Ownership persists only for rows this source already applied.
+        if (owned) appliedPathIds.add(exact.id)
       }
-      if (!exact.purpose && observed.purpose) { exact.purpose = observed.purpose; changed = true }
       continue
     }
     const old = oldPaths.find((item) => !matchedOldPaths.has(item.id) && item.containerPath === observed.containerPath)
     if (old) {
       const current = currentPathsById.get(old.id)
-      if (current && pathIdentityOwned(current, old)) {
+      const ownedByThisSource = ownPrevious?.paths.some((item) => item.id === old.id && item.hostPath === old.hostPath && item.containerPath === old.containerPath)
+      if (current && pathIdentityOwned(current, old) && ownedByThisSource) {
         current.hostPath = observed.hostPath
         current.readOnly = observed.readOnly
         if (!current.purpose && observed.purpose) current.purpose = observed.purpose
+        appliedPathIds.add(current.id)
         matchedOldPaths.add(old.id)
         matchedCurrentPaths.add(current.id)
         changed = true
@@ -749,7 +778,9 @@ function reconcile(
       }
     }
     if (next.paths.some((item) => item.containerPath === observed.containerPath)) { conflicts += 1; continue }
-    next.paths.push({ ...observed, id: randomUUID() })
+    const addedPath = { ...observed, id: randomUUID() }
+    next.paths.push(addedPath)
+    appliedPathIds.add(addedPath.id)
     changed = true
   }
   for (const old of oldPaths) {
@@ -769,7 +800,12 @@ function reconcile(
   // previous sync are treated as manual and preserved. "unknown" keeps the last
   // observed set; "none" is only asserted from verified compose metadata.
   const previousDependencyIds = previous?.dependencyIds ?? []
+  const ownDependencyIds = ownPrevious?.dependencyIds ?? []
   const manualDependencyIds = next.dependencyIds.filter((id) => !previousDependencyIds.includes(id))
+  // Edges applied by another source are never removed by an explicit "none"
+  // from this one; only this source's own edges can be cleared.
+  const foreignDependencyIds = previousDependencyIds.filter((id) => !ownDependencyIds.includes(id))
+  const preservedDependencyIds = [...new Set([...manualDependencyIds, ...foreignDependencyIds])]
   const observedDependencyIds = (dependency.state === 'explicit'
     ? dependency.targetIds
     : dependency.state === 'none'
@@ -777,8 +813,8 @@ function reconcile(
       // Unknown: keep ownership only for edges still present. A previously
       // observed edge the user removed is not resurrected.
       : previousDependencyIds.filter((id) => next.dependencyIds.includes(id))
-  ).filter((id) => id !== next.id && !manualDependencyIds.includes(id))
-  const mergedDependencyIds = [...manualDependencyIds, ...observedDependencyIds]
+  ).filter((id) => id !== next.id && !preservedDependencyIds.includes(id))
+  const mergedDependencyIds = [...preservedDependencyIds, ...observedDependencyIds]
   if (mergedDependencyIds.join('\0') !== next.dependencyIds.join('\0')) {
     next.dependencyIds = mergedDependencyIds
     changed = true
@@ -788,7 +824,7 @@ function reconcile(
 
   const { revision, ...service } = next
   void revision
-  return { service, changed, manual, conflicts, secretMounts, observedDependencyIds, appliedFields }
+  return { service, changed, manual, conflicts, secretMounts, observedDependencyIds, appliedFields, appliedPortIds, appliedPathIds }
 }
 
 /**
@@ -804,21 +840,23 @@ function observedSnapshot(
   portsObservable: boolean,
   retainedPorts: InventoryPort[] | undefined,
   appliedFields: Partial<Record<'dockerImage' | 'network' | 'status', string>>,
+  appliedPortIds: Set<string>,
+  appliedPathIds: Set<string>,
+  appliedAt: string,
 ): ObservedSnapshot {
   return {
     applied: true,
+    appliedAt,
     appliedFields,
     dockerImage: service.dockerImage,
     network: service.network,
     status: service.status,
     dependencyState: dependency.state,
     dependencyIds,
-    // When ports cannot be observed (stopped or host networking), keep the last
-    // known fingerprint instead of recording an empty one as if it were verified.
-    ports: portsObservable
-      ? service.ports.filter((port) => candidate.ports.some((observed) => samePort(port, observed)))
-      : retainedPorts ?? [],
-    paths: service.paths.filter((item) => !isSensitiveHostPath(item.hostPath) && candidate.paths.some((observed) => observed.hostPath === item.hostPath && observed.containerPath === item.containerPath)),
+    // Record only rows this source actually owns (added, updated or previously
+    // applied). Matching a manual row does not make it sync-owned.
+    ports: portsObservable ? service.ports.filter((port) => appliedPortIds.has(port.id)) : retainedPorts ?? [],
+    paths: service.paths.filter((item) => appliedPathIds.has(item.id) && !isSensitiveHostPath(item.hostPath)),
   }
 }
 

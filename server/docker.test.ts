@@ -21,7 +21,11 @@ const containers = [{
   ],
   NetworkSettings: { Networks: { frontend: {}, backend: {} } },
   Env: ['TOP_SECRET=do-not-return'],
-  Labels: { password: 'do-not-return' },
+  Labels: {
+    password: 'do-not-return',
+    'com.docker.compose.project': 'do-not-return',
+    'com.docker.compose.depends_on': 'do-not-return',
+  },
 }]
 
 describe('DockerEngineClient', () => {
@@ -60,6 +64,9 @@ describe('DockerEngineClient', () => {
       networks: ['backend', 'frontend'],
     }])
     expect(JSON.stringify(inventory)).not.toContain('do-not-return')
+    // Direct Docker discovery projects no Compose metadata: dependency support
+    // is only claimed when an explicit, verified source exists.
+    expect('compose' in inventory[0]).toBe(false)
   })
 
   it('maps authentication, unreachable, and invalid payload failures without leaking details', async () => {

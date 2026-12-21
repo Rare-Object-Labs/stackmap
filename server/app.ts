@@ -10,8 +10,9 @@ import { applicationVersion } from './version.js'
 import { portainerApiError, registerPortainerApi } from './portainer-api.js'
 import { PortainerClient, PortainerPreviewService, type PortainerFetcher } from './portainer.js'
 import type { DockerTargetConfig } from './config.js'
-import { DockerDiscoveryService, dockerApiError, type DockerFetcher } from './docker.js'
+import { DockerDiscoveryService, DockerEngineClient, dockerApiError, type DockerFetcher } from './docker.js'
 import { registerDockerApi } from './docker-api.js'
+import { DockerSyncService, dockerSyncApiError } from './docker-sync.js'
 import { ComposePreviewService } from './compose.js'
 import { composeApiError, registerComposeApi } from './compose-api.js'
 import { PortainerSyncService } from './portainer-sync.js'
@@ -29,6 +30,8 @@ export interface BuildAppOptions {
   portainerSyncIntervalMs?: number
   dockerTargets?: DockerTargetConfig[]
   dockerFetcher?: DockerFetcher
+  dockerSyncEnabled?: boolean
+  dockerSyncIntervalMs?: number
 }
 
 function isApiRequest(url: string): boolean {
@@ -45,6 +48,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       })
       const composeError = composeApiError(error)
       if (composeError) return reply.code(composeError.status).send({ error: { code: composeError.code, message: composeError.message, requestId: request.id } })
+      const dockerSyncError = dockerSyncApiError(error)
+      if (dockerSyncError) return reply.code(dockerSyncError.status).send({ error: { code: dockerSyncError.code, message: dockerSyncError.message, requestId: request.id } })
       const dockerError = dockerApiError(error)
       if (dockerError) return reply.code(dockerError.status).send({ error: { code: dockerError.code, message: dockerError.message, requestId: request.id } })
       const cloudflareError = cloudflareApiError(error)
@@ -113,9 +118,26 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   }
   registerCloudflareApi(app, inventoryRepository)
   registerComposeApi(app, new ComposePreviewService(() => inventoryRepository.inventorySnapshot(), inventoryRepository))
-  registerDockerApi(app, options.dockerTargets?.length
-    ? new DockerDiscoveryService(options.dockerTargets, () => inventoryRepository.inventorySnapshot(), inventoryRepository, options.dockerFetcher)
-    : undefined)
+  const dockerTargets = options.dockerTargets ?? []
+  const dockerDiscovery = dockerTargets.length
+    ? new DockerDiscoveryService(dockerTargets, () => inventoryRepository.inventorySnapshot(), inventoryRepository, options.dockerFetcher)
+    : undefined
+  const dockerSyncs = dockerTargets.length && options.dockerSyncEnabled
+    ? dockerTargets.map((target) => ({
+      target,
+      service: new DockerSyncService(
+        target,
+        new DockerEngineClient(target, options.dockerFetcher),
+        inventoryRepository,
+        { intervalMs: options.dockerSyncIntervalMs },
+      ),
+    }))
+    : []
+  registerDockerApi(app, dockerDiscovery, dockerSyncs)
+  if (dockerSyncs.length) {
+    for (const { service } of dockerSyncs) service.start()
+    app.addHook('onClose', async () => { for (const { service } of dockerSyncs) service.stop() })
+  }
 
   const staticAvailable = fs.existsSync(path.join(options.staticRoot, 'index.html'))
   if (staticAvailable) {

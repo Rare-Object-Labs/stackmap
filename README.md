@@ -26,6 +26,7 @@ connection or user-data upload.
 - Service search and filters for status, host, network, and exposure
 - Manual, read-only Portainer discovery with reviewable, create-only imports
 - Opt-in continuous read-only Portainer reconciliation with configurable polling and Sync now
+- Opt-in continuous read-only Docker reconciliation per configured Docker target
 - Portainer preview controls for individual or bulk service selection and target-host assignment
 - Restricted Docker Engine discovery for operator-configured targets, with the same reviewable, create-only import
 - Safe Compose YAML paste or upload that never executes or interpolates the file
@@ -146,6 +147,10 @@ To restore, select a server-backup JSON file, preview its summary, read the dest
 
 The retired browser migration workflow is not part of backup or restore. Server backup and restore continue to operate only on the authoritative SQLite inventory and do not inspect or modify browser storage.
 
+## Network exposure and authentication
+
+StackMap does not include user accounts or authentication. Do not publish it directly to the internet. Bind the host port to a private interface or firewall it to trusted networks, and use a VPN for remote access. If you put a reverse proxy in front of it, terminate TLS there and require authentication (for example Cloudflare Access, Authelia, or proxy basic auth) before forwarding requests. The `/config` directory holds the full inventory and backups and should be protected like any sensitive datastore; discovery tokens belong in the deployment environment, never in Git.
+
 ## Import from Portainer
 
 Set `STACKMAP_PORTAINER_URL` to the HTTPS origin of the Portainer server to enable manual import. HTTPS uses normal system certificate and hostname validation and remains preferred. For a trusted private LAN only, HTTP is also accepted when every address resolved at startup and for each connection is RFC1918 IPv4 (`10.0.0.0/8`, `172.16.0.0/12`, or `192.168.0.0/16`). Mixed, public, loopback, link-local, metadata-service, CGNAT, multicast, unspecified, and IPv6 destinations are rejected. Hostname text alone is not trusted, redirects are not followed, and TLS verification cannot be disabled. HTTP exposes the API token and returned inventory data to observers on that LAN.
@@ -208,6 +213,21 @@ StackMap can also read a Docker Engine API directly, for operators who do not ru
 
 In the production UI, open **Import services**, choose the Docker tab, select a configured target, and discover containers. The preview, conflict detection, host assignment, selection, acknowledgement, and create-only import behave the same as Portainer import. The public demo has no Docker integration.
 
+### Automatic Docker sync
+
+Continuous Docker reconciliation is separately opt-in and disabled by default. It uses the same server-side targets and restricted endpoints as Docker discovery:
+
+```yaml
+environment:
+  - STACKMAP_DOCKER_TARGETS=[{"id":"nas","name":"NAS Docker","url":"https://docker.nas.example:2376"}]
+  - STACKMAP_DOCKER_SYNC_ENABLED=true
+  - STACKMAP_DOCKER_SYNC_INTERVAL_MS=300000   # optional, 1 minute to 24 hours
+```
+
+Each configured target reconciles independently under its own source identity, with per-target last-sync, drift, conflict and error status plus **Sync now** in the Docker tab. The same rules as Portainer sync apply: a field is refreshed only while it still matches the last observed value, manual edits win, sensitive mount sources and named volumes are not turned into paths, disappeared containers are reported but never deleted or retired, and a failed discovery leaves inventory unchanged and backs off exponentially up to one hour.
+
+Docker and Portainer sources share one service when they observe the same container ID, so a rename or recreation does not create a duplicate record. Targets are independent: one unreachable target does not roll back another target's completed run, and stale or partial data is reported rather than presented as fresh. The public demo has no Docker sync integration.
+
 ## Import from Compose YAML
 
 Paste a Compose file or upload one in the **Compose YAML** tab. Parsing happens on the server with a restricted YAML schema and never executes, interpolates, or fetches anything from the file. StackMap reads only service names, images, container names, ports, bind mounts, and networks. `environment`, `env_file`, `secrets`, `configs`, `labels`, `command`, and `entrypoint` are ignored, so credentials and secret values are never collected. Unresolved `${...}` values, port ranges, and named volumes are skipped with warnings.
@@ -251,8 +271,8 @@ Additional validation commands are `npm run lint`, `npm run build`, `npm run tes
 - The legacy IndexedDB migration workflow is retired. Browser data remains untouched and must be recovered with a compatible older release or an existing JSON export if it was not migrated earlier.
 - There are no user accounts or cloud synchronization.
 - StackMap never mounts the Docker socket or manages containers. Its optional Portainer and Docker Engine integrations perform only user-initiated, read-only discovery followed by explicit create-only import, and the Docker integration calls only a fixed set of inventory endpoints.
-- There is no container monitoring, polling, synchronization, background refresh, or automatic discovery or import.
-- Portainer reconciliation is opt-in, read-only, and never deletes or retires a StackMap service; it requires a server-side token.
+- There is no container monitoring or automatic import. Background refresh exists only as the opt-in, read-only Portainer and Docker reconciliation described above.
+- Portainer and Docker reconciliation are opt-in, read-only, and never delete or retire a StackMap service; Portainer requires a server-side token.
 - SSH, Podman, Proxmox, and Kubernetes discovery are not implemented.
 - Compose import records declared configuration only; it does not deploy, validate, or reconcile a live stack.
 - Markdown export is not available yet.

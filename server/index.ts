@@ -16,6 +16,8 @@ const app = await buildApp({
   portainerSyncEnabled: config.portainerSync.enabled,
   portainerSyncIntervalMs: config.portainerSync.intervalMs,
   dockerTargets: config.dockerTargets,
+  dockerSyncEnabled: config.dockerSync.enabled,
+  dockerSyncIntervalMs: config.dockerSync.intervalMs,
 })
 
 const shutdown = createShutdownHandler({ app })

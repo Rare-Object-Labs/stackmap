@@ -85,6 +85,30 @@ describe('Portainer reconciliation configuration', () => {
   })
 })
 
+describe('Docker reconciliation configuration', () => {
+  const targets = JSON.stringify([{ id: 'lab', name: 'Docker lab', url: 'https://docker.example' }])
+
+  it('is opt-in and defaults to five minutes', () => {
+    expect(loadConfig({}).dockerSync).toEqual({ enabled: false, intervalMs: 300_000 })
+  })
+
+  it('accepts an enabled sync with configured targets and a bounded interval', () => {
+    const config = loadConfig({
+      STACKMAP_DOCKER_TARGETS: targets,
+      STACKMAP_DOCKER_SYNC_ENABLED: 'true',
+      STACKMAP_DOCKER_SYNC_INTERVAL_MS: '60000',
+    })
+    expect(config.dockerSync).toEqual({ enabled: true, intervalMs: 60_000 })
+  })
+
+  it('fails closed without targets or with invalid settings', () => {
+    expect(() => loadConfig({ STACKMAP_DOCKER_SYNC_ENABLED: 'true' })).toThrow(/requires/)
+    expect(() => loadConfig({ STACKMAP_DOCKER_TARGETS: targets, STACKMAP_DOCKER_SYNC_ENABLED: 'yes' })).toThrow(/true or false/)
+    expect(() => loadConfig({ STACKMAP_DOCKER_SYNC_INTERVAL_MS: '1000' })).toThrow(/INTERVAL/)
+    expect(() => loadConfig({ STACKMAP_DOCKER_SYNC_INTERVAL_MS: '86400001' })).toThrow(/INTERVAL/)
+  })
+})
+
 describe('parseDockerTargets', () => {  it('accepts HTTPS targets with optional tokens and trims names', () => {
     const targets = parseDockerTargets(JSON.stringify([
       { id: 'lab', name: ' Docker lab ', url: 'https://docker.example:2376/', token: 'server-secret' },

@@ -11,6 +11,15 @@ The published image target is `ghcr.io/rare-object-labs/stackmap`. Confirm the r
 package is public before deployment. Current automated image validation covers Linux/amd64; ARM64 is not
 yet validated.
 
+### Access boundary and authentication
+
+StackMap has no built-in user accounts or authentication. Treat its UI and API as trusted-network services:
+
+- Never publish StackMap directly to the internet. Bind the host port to a private interface or firewall it to trusted networks, and use a VPN (for example Tailscale or WireGuard) for remote access.
+- If a reverse proxy is used, terminate TLS there and require authentication (for example Cloudflare Access, Authelia, or proxy basic auth) before forwarding to StackMap.
+- `/config` contains the authoritative inventory, reconciliation state, and portable backups. Protect it like any other sensitive application datastore.
+- Portainer and Docker tokens stay server-side but grant read access to infrastructure metadata. Provide them through the deployment environment, never through Git or the browser.
+
 ## Portainer deployment
 
 Use the image-based Stack in the README. Replace `/path/to/stackmap/config` with an existing persistent
@@ -90,6 +99,27 @@ node scripts/cloudflare-snapshot.mjs apply <previewToken> <expectedInventoryRevi
 ```
 
 Apply requires the token and inventory revision from the preview, rechecks freshness and each service revision, and writes only blank application URLs and `unknown` exposure (set to `reverse-proxy`, never `public`). Existing values are preserved. A stale snapshot, stale preview, or concurrent edit fails closed without partial writes. Provenance is returned with the result and is not persisted.
+
+## Docker sync operation
+
+Direct Docker targets come from `STACKMAP_DOCKER_TARGETS`; continuous reconciliation is a separate opt-in:
+
+```bash
+STACKMAP_DOCKER_TARGETS='[{"id":"nas","name":"NAS Docker","url":"https://docker.nas.example:2376"}]'
+STACKMAP_DOCKER_SYNC_ENABLED=true
+STACKMAP_DOCKER_SYNC_INTERVAL_MS=300000   # optional, 1 minute to 24 hours
+```
+
+Each target polls independently and exposes status at `GET /api/v1/docker/sync/status`; `POST /api/v1/docker/sync` with `{"targetId":"<id>"}` runs one immediately. A target must expose only the read-only `/info`, `/version`, and `/containers/json?all=true` endpoints. Plain HTTP is accepted only for literal loopback; use HTTPS for remote engines.
+
+Troubleshooting:
+
+- `DOCKER_AUTH_FAILED`: the target rejected the configured bearer token.
+- `DOCKER_UNREACHABLE` / `DOCKER_UPSTREAM_ERROR`: check network reachability and that the endpoint is the Docker Engine API, not a proxy that redirects.
+- `DOCKER_INVALID_RESPONSE` / `DOCKER_RESPONSE_TOO_LARGE`: the target returned non-JSON or more than 10 MiB.
+- Repeated failures back off exponentially up to one hour; the next attempt time is shown in the Docker tab. Successful discovery resets the backoff.
+
+A failed target run changes no inventory. Manual fields are preserved, sensitive mount sources and named volumes are skipped, and disappeared containers are reported but never deleted or retired. Rolling back the application image does not require a database change: Docker sync uses the existing reconciliation tables from migration 5, so a cold `/config` backup plus the previous image remains the rollback path.
 
 ## Cold `/config` backup and recovery
 

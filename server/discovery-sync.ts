@@ -770,11 +770,16 @@ function reconcile(
       const own = ownPaths.find((item) => item.id === exact.id && item.hostPath === exact.hostPath && item.containerPath === exact.containerPath)
       if (own) {
         matchedKnownPaths.add(exact.id)
-        if (exact.readOnly !== observed.readOnly && own.readOnly === exact.readOnly) { exact.readOnly = observed.readOnly; changed = true }
-        else if (exact.readOnly !== observed.readOnly) manual += 1
+        // Fingerprint keeps the originally applied annotations but records the
+        // readOnly value actually written, or a later removal cannot reconcile.
+        let appliedReadOnly = own.readOnly
+        if (exact.readOnly !== observed.readOnly && own.readOnly === exact.readOnly) {
+          exact.readOnly = observed.readOnly
+          appliedReadOnly = observed.readOnly
+          changed = true
+        } else if (exact.readOnly !== observed.readOnly) manual += 1
         if (!exact.purpose && observed.purpose) { exact.purpose = observed.purpose; changed = true }
-        // Fingerprint keeps the originally applied annotations.
-        appliedPaths.push({ ...own, readOnly: own.readOnly })
+        appliedPaths.push({ ...own, readOnly: appliedReadOnly })
       }
       continue
     }
@@ -825,8 +830,11 @@ function reconcile(
   const manualDependencyIds = next.dependencyIds.filter((id) => !allDependencyIds.includes(id))
   const foreignDependencyIds = allDependencyIds.filter((id) => !ownDependencyIds.includes(id))
   const preservedDependencyIds = [...new Set([...manualDependencyIds, ...foreignDependencyIds])]
+  const preexistingDependencyIds = next.dependencyIds
   const ownObserved = (dependency.state === 'explicit'
-    ? dependency.targetIds
+    // Claim only edges this source newly inserts or already owned. A
+    // preexisting manual or foreign edge is never acquired by matching it.
+    ? dependency.targetIds.filter((id) => ownDependencyIds.includes(id) || !preexistingDependencyIds.includes(id))
     : dependency.state === 'none'
       ? []
       // Unknown: this source keeps ownership only of its own edges still

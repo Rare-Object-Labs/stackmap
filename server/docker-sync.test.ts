@@ -648,6 +648,81 @@ describe('DockerSyncService', () => {
     a.stop(); b.stop()
   })
 
+  it('never claims a preexisting manual dependency edge', async () => {
+    const { repository } = fixture()
+    const host = seedHost(repository)
+    const db = repository.createService(manualService({ id: 'manual-db', name: 'db', containerName: 'db', hostId: host.id }))
+    repository.createService(manualService({ id: 'manual-web', name: 'web', containerName: 'web', hostId: host.id, dependencyIds: [db.id] }))
+    let clock = Date.parse('2026-12-18T12:00:00Z')
+    const now = () => clock
+    const dbContainer = { ...container({ id: 'dep-db', names: ['/db'] }), compose: { project: 'app', service: 'db', dependsOn: [], dependsOnState: 'empty' as const } }
+    const webContainer = { ...container({ id: 'dep-web', names: ['/web'] }), compose: { project: 'app', service: 'web', dependsOn: ['db'], dependsOnState: 'parsed' as const } }
+    const synced = portainer(repository, client(async () => [dbContainer, webContainer], targetA.url, targetA.name), now, 'https://portainer-b.example')
+    await synced.syncNow()
+    expect(repository.listServices().find((item) => item.containerName === 'web')!.dependencyIds).toEqual([db.id])
+
+    clock += 1_000
+    const none = { ...webContainer, compose: { project: 'app', service: 'web', dependsOn: [], dependsOnState: 'empty' as const } }
+    const clearer = portainer(repository, client(async () => [dbContainer, none], targetA.url, targetA.name), now, 'https://portainer-b.example')
+    await clearer.syncNow()
+    expect(repository.listServices().find((item) => item.containerName === 'web')!.dependencyIds).toEqual([db.id])
+    synced.stop(); clearer.stop()
+  })
+
+  it('does not let a matching explicit source acquire another source edge', async () => {
+    const { repository } = fixture()
+    let clock = Date.parse('2026-12-18T12:00:00Z')
+    const now = () => clock
+    const db = { ...container({ id: 'dep-db', names: ['/db'] }), compose: { project: 'app', service: 'db', dependsOn: [], dependsOnState: 'empty' as const } }
+    const web = { ...container({ id: 'dep-web', names: ['/web'] }), compose: { project: 'app', service: 'web', dependsOn: ['db'], dependsOnState: 'parsed' as const } }
+    const a = portainer(repository, client(async () => [db, web], targetA.url, targetA.name), now, 'https://portainer-a.example')
+    await a.syncNow()
+    const edge = repository.listServices().find((item) => item.containerName === 'web')!.dependencyIds
+    expect(edge).toHaveLength(1)
+
+    clock += 1_000
+    const bExplicit = portainer(repository, client(async () => [db, web], targetA.url, targetA.name), now, 'https://portainer-b.example')
+    await bExplicit.syncNow()
+    clock += 1_000
+    const bNone = portainer(repository, client(async () => [db, { ...web, compose: { project: 'app', service: 'web', dependsOn: [], dependsOnState: 'empty' as const } }], targetA.url, targetA.name), now, 'https://portainer-b.example')
+    await bNone.syncNow()
+    expect(repository.listServices().find((item) => item.containerName === 'web')!.dependencyIds).toEqual(edge)
+
+    // The original owner can still clear its own edge.
+    clock += 1_000
+    const aNone = portainer(repository, client(async () => [db, { ...web, compose: { project: 'app', service: 'web', dependsOn: [], dependsOnState: 'empty' as const } }], targetA.url, targetA.name), now, 'https://portainer-a.example')
+    await aNone.syncNow()
+    expect(repository.listServices().find((item) => item.containerName === 'web')!.dependencyIds).toEqual([])
+    for (const service of [a, bExplicit, bNone, aNone]) service.stop()
+  })
+
+  it('records an owned readOnly update so the row can be removed later', async () => {
+    const { repository } = fixture()
+    let clock = Date.parse('2026-12-18T12:00:00Z')
+    const now = () => clock
+    let containers = [container({
+      id: 'ro-owned', names: ['/ro-owned'],
+      mounts: [{ type: 'bind', source: '/srv/owned', destination: '/data', readWrite: false }],
+    })]
+    const synced = docker(repository, client(async () => containers, targetA.url, targetA.name), targetA, now)
+    await synced.syncNow()
+    expect(repository.listServices()[0].paths[0].readOnly).toBe(true)
+
+    clock += 1_000
+    containers = [container({
+      id: 'ro-owned', names: ['/ro-owned'],
+      mounts: [{ type: 'bind', source: '/srv/owned', destination: '/data', readWrite: true }],
+    })]
+    await synced.syncNow()
+    expect(repository.listServices()[0].paths[0].readOnly).toBe(false)
+
+    clock += 1_000
+    containers = [container({ id: 'ro-owned', names: ['/ro-owned'] })]
+    await synced.syncNow()
+    expect(repository.listServices()[0].paths).toEqual([])
+    synced.stop()
+  })
+
   it('skips sensitive mounts and named volumes', async () => {
     const { repository } = fixture()
     const synced = docker(repository, client(async () => [container({

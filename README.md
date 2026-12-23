@@ -36,11 +36,13 @@ connection or user-data upload.
 
 ## Deploy with Portainer
 
-The production container is published at `ghcr.io/rare-object-labs/stackmap`. Use the versioned
-`ghcr.io/rare-object-labs/stackmap:1.6.0` tag for a predictable deployment. The `latest` tag follows the most
-recently published release and can be used when automatic movement to a later release is intended.
-Ordinary `main` merges and tag pushes validate without publishing an image; image publication remains an
-explicitly dispatched workflow.
+The production container is published at `ghcr.io/rare-object-labs/stackmap`. Use a pinned,
+versioned tag for a predictable deployment, for example `ghcr.io/rare-object-labs/stackmap:1.6.0`.
+Every dispatched release publishes a version tag and an immutable `sha-<commit>` tag; a `latest`
+tag is produced only when publication is explicitly dispatched from the default branch, so pin the
+exact versioned tag you validated rather than relying on `latest`. Ordinary `main` merges and tag
+pushes validate without publishing an image; image publication remains an explicitly dispatched
+workflow.
 
 1. Open Portainer.
 2. Select **Stacks**.
@@ -61,7 +63,7 @@ services:
     environment:
       - TZ=Etc/UTC
     ports:
-      - "8088:8080"
+      - "127.0.0.1:8088:8080"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       start_period: 20s
@@ -82,7 +84,7 @@ services:
 
 StackMap stores its authoritative inventory in `/config/stackmap.db`. Replace `/path/to/stackmap/config` with a writable persistent directory on the Docker host and include that directory in normal host-level backups.
 
-The left side of `"8088:8080"` is the host port. For example, use `"8090:8080"` to expose StackMap on port 8090. Change `TZ=Etc/UTC` to the appropriate IANA timezone for the Docker host.
+The example binds to `127.0.0.1:8088`, so StackMap is reachable only from the Docker host itself by default. To serve trusted LAN devices only, bind a private interface or the LAN address explicitly (for example `192.168.1.10:8088:8080`), then firewall and authenticate access as described in [Network exposure and authentication](#network-exposure-and-authentication). Change `TZ=Etc/UTC` to the appropriate IANA timezone for the Docker host.
 
 Browsers and devices using the same StackMap server share its SQLite inventory. StackMap does not access or delete browser-local IndexedDB data. Operators who did not complete the earlier migration workflow must recover that data with a compatible older release or an existing JSON export.
 

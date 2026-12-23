@@ -9,7 +9,9 @@ authentication when anything must be reachable remotely).
 ## Supported versions
 
 Only the most recent published release receives security attention. Pin a specific versioned tag
-(for example `ghcr.io/rare-object-labs/stackmap:1.6.0`); no moving `latest` tag is published.
+(for example `ghcr.io/rare-object-labs/stackmap:1.6.0`) or an image digest. A `latest` tag is produced
+only when publication is explicitly dispatched from the default branch, so it is not a reliable release
+pointer.
 
 ## Reporting a vulnerability
 

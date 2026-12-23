@@ -38,11 +38,11 @@ connection or user-data upload.
 
 The production container is published at `ghcr.io/rare-object-labs/stackmap`. Use a pinned,
 versioned tag for a predictable deployment, for example `ghcr.io/rare-object-labs/stackmap:1.6.0`.
-Every dispatched release publishes a version tag and an immutable `sha-<commit>` tag; a `latest`
-tag is produced only when publication is explicitly dispatched from the default branch, so pin the
-exact versioned tag you validated rather than relying on `latest`. Ordinary `main` merges and tag
-pushes validate without publishing an image; image publication remains an explicitly dispatched
-workflow.
+Every dispatched release publishes a version tag and a `sha-<commit>` tag; the image digest is the
+immutable reference. A `latest` tag is produced only when publication is explicitly dispatched from
+the default branch, so pin the exact versioned tag (or digest) you validated rather than relying on
+`latest`. Ordinary `main` merges and tag pushes validate without publishing an image; image
+publication remains an explicitly dispatched workflow.
 
 1. Open Portainer.
 2. Select **Stacks**.
@@ -51,7 +51,7 @@ workflow.
 5. Select **Web editor**.
 6. Paste the YAML below.
 7. Select **Deploy the stack**.
-8. Open `http://<docker-host-ip>:8088`.
+8. Open `http://127.0.0.1:8088` on the Docker host itself.
 
 ```yaml
 ---
@@ -84,7 +84,7 @@ services:
 
 StackMap stores its authoritative inventory in `/config/stackmap.db`. Replace `/path/to/stackmap/config` with a writable persistent directory on the Docker host and include that directory in normal host-level backups.
 
-The example binds to `127.0.0.1:8088`, so StackMap is reachable only from the Docker host itself by default. To serve trusted LAN devices only, bind a private interface or the LAN address explicitly (for example `192.168.1.10:8088:8080`), then firewall and authenticate access as described in [Network exposure and authentication](#network-exposure-and-authentication). Change `TZ=Etc/UTC` to the appropriate IANA timezone for the Docker host.
+The example binds to `127.0.0.1:8088`, so StackMap is reachable only from the Docker host itself by default. To use it from another machine, either keep the loopback bind and connect over an SSH tunnel (for example `ssh -L 8088:127.0.0.1:8088 user@docker-host`), or bind a private interface or LAN address explicitly (for example `192.168.1.10:8088:8080`), then firewall and authenticate access as described in [Network exposure and authentication](#network-exposure-and-authentication). Change `TZ=Etc/UTC` to the appropriate IANA timezone for the Docker host.
 
 Browsers and devices using the same StackMap server share its SQLite inventory. StackMap does not access or delete browser-local IndexedDB data. Operators who did not complete the earlier migration workflow must recover that data with a compatible older release or an existing JSON export.
 

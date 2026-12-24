@@ -249,10 +249,14 @@ The source repository is public and can be cloned without GitHub authentication:
 ```powershell
 git clone https://github.com/Rare-Object-Labs/stackmap.git
 cd stackmap
+$env:STACKMAP_PORT = "127.0.0.1:8088"   # PowerShell; POSIX shells: export STACKMAP_PORT=127.0.0.1:8088
 docker compose up -d --build
 ```
 
-The repository Compose stack uses `http://localhost:8088` and `./config` by default. Set `STACKMAP_PORT`, `STACKMAP_CONFIG_DIR`, `STACKMAP_PORTAINER_URL`, `STACKMAP_DOCKER_TARGETS`, or `TZ` in the shell to override these values.
+The repository Compose stack binds port `8088` and `./config` by default; the port binding defaults to
+all host interfaces, so set `STACKMAP_PORT` to a loopback or private-LAN address for safe access. Set
+`STACKMAP_CONFIG_DIR`, `STACKMAP_PORTAINER_URL`, `STACKMAP_DOCKER_TARGETS`, or `TZ` in the shell to
+override the other values.
 
 For local development (Vite and the Fastify server run together):
 

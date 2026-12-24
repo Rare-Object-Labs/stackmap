@@ -49,11 +49,12 @@ container filesystem.
 The repository Compose file builds the local image, binds `./config` by default, and publishes the
 container on all host interfaces at port `8088` (`${STACKMAP_PORT:-8088}:8080`). For anything beyond
 local development, bind explicitly to a loopback or private-LAN address and follow
-[Network exposure and authentication](README.md#network-exposure-and-authentication).
+[Access boundary and authentication](#access-boundary-and-authentication).
 
 ```powershell
 git clone https://github.com/Rare-Object-Labs/stackmap.git
 cd stackmap
+$env:STACKMAP_PORT = "127.0.0.1:8088"   # PowerShell; POSIX shells: export STACKMAP_PORT=127.0.0.1:8088
 docker compose up --detach --build
 docker compose ps
 ```

@@ -36,11 +36,13 @@ connection or user-data upload.
 
 ## Deploy with Portainer
 
-The production container is published at `ghcr.io/rare-object-labs/stackmap`. Use the versioned
-`ghcr.io/rare-object-labs/stackmap:1.6.0` tag for a predictable deployment. The `latest` tag follows the most
-recently published release and can be used when automatic movement to a later release is intended.
-Ordinary `main` merges and tag pushes validate without publishing an image; image publication remains an
-explicitly dispatched workflow.
+The production container is published at `ghcr.io/rare-object-labs/stackmap`. Use a pinned,
+versioned tag for a predictable deployment, for example `ghcr.io/rare-object-labs/stackmap:1.6.0`.
+Every dispatched release publishes a version tag and a `sha-<commit>` tag; the image digest is the
+immutable reference. A `latest` tag is produced only when publication is explicitly dispatched from
+the default branch, so pin the exact versioned tag (or digest) you validated rather than relying on
+`latest`. Ordinary `main` merges and tag pushes validate without publishing an image; image
+publication remains an explicitly dispatched workflow.
 
 1. Open Portainer.
 2. Select **Stacks**.
@@ -49,7 +51,7 @@ explicitly dispatched workflow.
 5. Select **Web editor**.
 6. Paste the YAML below.
 7. Select **Deploy the stack**.
-8. Open `http://<docker-host-ip>:8088`.
+8. Open `http://127.0.0.1:8088` on the Docker host itself.
 
 ```yaml
 ---
@@ -61,7 +63,7 @@ services:
     environment:
       - TZ=Etc/UTC
     ports:
-      - "8088:8080"
+      - "127.0.0.1:8088:8080"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       start_period: 20s
@@ -82,7 +84,7 @@ services:
 
 StackMap stores its authoritative inventory in `/config/stackmap.db`. Replace `/path/to/stackmap/config` with a writable persistent directory on the Docker host and include that directory in normal host-level backups.
 
-The left side of `"8088:8080"` is the host port. For example, use `"8090:8080"` to expose StackMap on port 8090. Change `TZ=Etc/UTC` to the appropriate IANA timezone for the Docker host.
+The example binds to `127.0.0.1:8088`, so StackMap is reachable only from the Docker host itself by default. To use it from another machine, either keep the loopback bind and connect over an SSH tunnel (for example `ssh -L 8088:127.0.0.1:8088 user@docker-host`), or bind a private interface or LAN address explicitly (for example `192.168.1.10:8088:8080`), then firewall and authenticate access as described in [Network exposure and authentication](#network-exposure-and-authentication). Change `TZ=Etc/UTC` to the appropriate IANA timezone for the Docker host.
 
 Browsers and devices using the same StackMap server share its SQLite inventory. StackMap does not access or delete browser-local IndexedDB data. Operators who did not complete the earlier migration workflow must recover that data with a compatible older release or an existing JSON export.
 
@@ -247,10 +249,14 @@ The source repository is public and can be cloned without GitHub authentication:
 ```powershell
 git clone https://github.com/Rare-Object-Labs/stackmap.git
 cd stackmap
+$env:STACKMAP_PORT = "127.0.0.1:8088"   # PowerShell; POSIX shells: export STACKMAP_PORT=127.0.0.1:8088
 docker compose up -d --build
 ```
 
-The repository Compose stack uses `http://localhost:8088` and `./config` by default. Set `STACKMAP_PORT`, `STACKMAP_CONFIG_DIR`, `STACKMAP_PORTAINER_URL`, `STACKMAP_DOCKER_TARGETS`, or `TZ` in the shell to override these values.
+The repository Compose stack binds port `8088` and `./config` by default; the port binding defaults to
+all host interfaces, so set `STACKMAP_PORT` to a loopback or private-LAN address for safe access. Set
+`STACKMAP_CONFIG_DIR`, `STACKMAP_PORTAINER_URL`, `STACKMAP_DOCKER_TARGETS`, or `TZ` in the shell to
+override the other values.
 
 For local development (Vite and the Fastify server run together):
 

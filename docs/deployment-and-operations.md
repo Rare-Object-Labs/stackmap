@@ -24,14 +24,16 @@ StackMap has no built-in user accounts or authentication. Treat its UI and API a
 
 Use the image-based Stack in the README. Replace `/path/to/stackmap/config` with an existing persistent
 host directory that the container identity `10001:10001` can write. Preserve the `/config` mount across
-all updates and recreations. The container listens on port `8080`; the example publishes host port `8088`.
+all updates and recreations. The container listens on port `8080`; the example publishes it on the loopback
+address as host port `8088` (`127.0.0.1:8088`). Bind a private LAN address or use a tunnel for remote access,
+per [Access boundary and authentication](#access-boundary-and-authentication).
 
 To enable manual Portainer import, set `STACKMAP_PORTAINER_URL` to the Portainer origin and recreate StackMap. HTTPS is preferred and always uses normal system certificate and hostname validation. HTTP is allowed only on a trusted private LAN when every DNS result at startup and every actual connection is IPv4 in `10.0.0.0/8`, `172.16.0.0/12`, or `192.168.0.0/16`. StackMap rejects mixed/private-public DNS, IPv6, loopback, link-local and metadata-service, multicast, unspecified, CGNAT, public, and every other non-RFC1918 HTTP destination. It pins each HTTP connection to the address set validated for that request while preserving the configured hostname, and it never follows redirects.
 
 Users provide the API token only when starting discovery; it is never persisted. Leave the setting absent to disable all production Portainer routes and UI. There is no insecure-TLS option. Cleartext HTTP exposes the token and returned inventory data to anyone able to observe that LAN, so use HTTPS whenever practical.
 
-After deployment, wait for the health check and open `http://<docker-host-ip>:8088`. If the container
-does not become healthy, inspect its logs before changing files or mounts:
+After deployment, wait for the health check and open `http://127.0.0.1:8088` on the Docker host. If the
+container does not become healthy, inspect its logs before changing files or mounts:
 
 ```powershell
 docker logs stackmap
@@ -44,17 +46,23 @@ container filesystem.
 
 ## Source deployment
 
-The repository Compose file builds the local image, publishes `8088:8080`, and binds `./config` by
-default:
+The repository Compose file builds the local image, binds `./config` by default, and publishes the
+container on all host interfaces at port `8088` (`${STACKMAP_PORT:-8088}:8080`). For anything beyond
+local development, bind explicitly to a loopback or private-LAN address and follow
+[Access boundary and authentication](#access-boundary-and-authentication).
 
 ```powershell
 git clone https://github.com/Rare-Object-Labs/stackmap.git
 cd stackmap
+$env:STACKMAP_PORT = "127.0.0.1:8088"   # PowerShell; POSIX shells: export STACKMAP_PORT=127.0.0.1:8088
 docker compose up --detach --build
 docker compose ps
 ```
 
-Set `STACKMAP_PORT`, `STACKMAP_CONFIG_DIR`, or `TZ` in the shell to override the defaults. The helper
+Set `STACKMAP_PORT` to the full host binding to restrict it: `STACKMAP_PORT=127.0.0.1:8088` keeps
+StackMap reachable only on the host (combine with an SSH tunnel for remote access), while
+`STACKMAP_PORT=192.168.1.10:8088` binds a trusted LAN address. A bare port such as `STACKMAP_PORT=8088`
+binds all host interfaces. Set `STACKMAP_CONFIG_DIR` or `TZ` to override the other defaults. The helper
 `./scripts/stackmap-docker.ps1` performs the same build/start flow and waits for health.
 
 ## Portable JSON backup and restore

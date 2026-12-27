@@ -749,8 +749,19 @@ function App({ repository, backupClient, mode = 'production', DiscoveryPanel, th
       </main>
 
       <footer>
-        <span>Inventory is stored in server SQLite and shared by connected browsers.</span>
-        <span>Keep the persistent /config mount; legacy browser data remains separate until migration.</span>
+        {isDemo ? (
+          <>
+            <span>Public demo: inventory lives in memory for this page session only and resets when you refresh.</span>
+            <span>
+              Self-hosted StackMap stores inventory in server SQLite behind a persistent /config mount.
+            </span>
+          </>
+        ) : (
+          <>
+            <span>Inventory is stored in server SQLite and shared by connected browsers.</span>
+            <span>Keep the persistent /config mount; legacy browser data remains separate until migration.</span>
+          </>
+        )}
       </footer>
     </div>
   )

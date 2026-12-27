@@ -85,6 +85,27 @@ describe('StackMap service workflows', () => {
     expect(screen.getByRole('heading', { name: 'Bundled demo service' })).toBeVisible()
   })
 
+  it('shows session-only persistence guidance in the demo footer', async () => {
+    render(<App repository={new MemoryRepository()} mode="demo" />)
+
+    await screen.findByRole('status', { name: 'Public demo notice' })
+    const footer = screen.getByRole('contentinfo')
+    expect(footer).toHaveTextContent('inventory lives in memory for this page session only and resets when you refresh')
+    expect(footer).toHaveTextContent('Self-hosted StackMap stores inventory in server SQLite behind a persistent /config mount')
+    expect(footer).not.toHaveTextContent('Inventory is stored in server SQLite and shared by connected browsers')
+    expect(footer).not.toHaveTextContent('legacy browser data remains separate until migration')
+  })
+
+  it('shows server SQLite persistence guidance in the self-hosted footer', async () => {
+    render(<App repository={new MemoryRepository()} />)
+
+    await screen.findByRole('heading', { name: 'StackMap' })
+    const footer = screen.getByRole('contentinfo')
+    expect(footer).toHaveTextContent('Inventory is stored in server SQLite and shared by connected browsers')
+    expect(footer).toHaveTextContent('Keep the persistent /config mount; legacy browser data remains separate until migration')
+    expect(footer).not.toHaveTextContent('in memory for this page session only')
+  })
+
   it('creates a service with only a name', async () => {
     const user = userEvent.setup()
     const repository = new MemoryRepository()
